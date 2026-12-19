@@ -58,7 +58,7 @@
 
 ## INSTALLATION AND CONFIGURATION
 
- ELWWX needs the HTTP Client (GALHTTP). Unzip the archive to your BBS
+ ELWWX needs TCP/IP and the HTTP Client (GALHTTP), so it is for The Major BBS V10 and Worldgroup 3.2 only. Unzip the archive to your BBS
  server directory, add the module to your menu, edit ELWWX.MSG to taste
  (set WXBBSLOC to your own city!), and start the BBS.
 
@@ -72,23 +72,36 @@
 
 ## MODULE HISTORY
 
- v0.1  December 2026. Rick Hadsall. First version.
+ ELWWX was written by Rick Hadsall of Elwynor Technologies in 2026 for
+ The Major BBS v10 and Worldgroup 3.2 and higher.
 
 ## LICENSE
 
- This project is licensed under the AGPL v3. Additional terms apply to
- contributions and derivative projects. Please see the LICENSE file for
+ This project is licensed under the AGPL v3. Please see the LICENSE file for
  more details.
+
+ cJSON, included in this project, is Copyright (c) 2009-2017 Dave Gamble and
+ cJSON contributors, under the MIT license in cJSON.c and cJSON.h.
+
+ Weather data is provided by open-meteo.com.
 
 ## CONTRIBUTING
 
  We welcome contributions from the community. By contributing, you agree to the
  terms outlined in the CONTRIBUTING file.
 
-## CREATING A FORK
+## COMPILATION
 
- If you create an entirely new project based on this work, it must be licensed
- under the AGPL v3, assign all right, title, and interest, including all
- copyrights, in and to your fork to Rick Hadsall and Elwynor Technologies, and
- you must include the additional terms from the LICENSE file in your project's
- license.
+ This is a Worldgroup 3.2 / Major BBS v10 module. It's compiled using Borland
+ C/C++ 5.0 for Worldgroup 3.2. If you have a working Worldgroup 3.2 development
+ kit, a simple "make -f ELWWX" should do it! For Major BBS v10, import this
+ project folder in the isv/ subtree of Visual Studio 2026, right click the
+ project name and choose build! When ready to build for "release", ensure you
+ are building for release. It needs TCP/IP and the HTTP client, so there is no
+ Worldgroup 2 (DOS) version.
+
+## PACKING UP
+
+ The DIST folder includes all of the items that should be packaged up in a
+ ELWWX.ZIP. When unzipped in a Worldgroup 3.2 or Major BBS V10 installation
+ folder, it "installs" the module.

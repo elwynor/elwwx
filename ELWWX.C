@@ -51,6 +51,8 @@
 #include "gcomm.h"
 #include "majorbbs.h"
 #include "elwwx.h"
+#include "dns.h"
+#include "tcpip.h"
 #include "http.h"
 #include "cJSON.h"
 #include <time.h>
@@ -334,11 +336,10 @@ wxdate(const CHAR *iso, const CHAR *cc, CHAR *out, INT size, GBOOL dayname)
     wxmsgline(WXMONTHS, m - 1, mn, sizeof(mn));
     wxmsgline(WXDAYS, wxdow(y, m, d), dn, sizeof(dn));
     if (wx12h(cc)) {
-        _snprintf(tmp, sizeof(tmp), "%s%s%s %d", dayname ? dn : "", dayname ? " " : "", mn, d);
+        sprintf(tmp, "%s%s%s %d", dayname ? dn : "", dayname ? " " : "", mn, d);
     } else {
-        _snprintf(tmp, sizeof(tmp), "%s%s%d %s", dayname ? dn : "", dayname ? " " : "", d, mn);
+        sprintf(tmp, "%s%s%d %s", dayname ? dn : "", dayname ? " " : "", d, mn);
     }
-    tmp[sizeof(tmp) - 1] = '\0';
     stlcpy(out, tmp, size);
 }
 
@@ -347,16 +348,15 @@ static VOID
 wxclock(const CHAR *hhmm, const CHAR *cc, CHAR *out, INT size)
 {
     INT h = 0, m = 0;
-    CHAR tmp[16];
+    CHAR tmp[24];
 
     out[0] = '\0';
-    if (sscanf(hhmm, "%d:%d", &h, &m) != 2) return;
+    if (sscanf(hhmm, "%d:%d", &h, &m) != 2 || h < 0 || h > 99 || m < 0 || m > 99) return;
     if (wx12h(cc)) {
-        _snprintf(tmp, sizeof(tmp), "%d:%02d %s", (h % 12 == 0) ? 12 : h % 12, m, h < 12 ? "AM" : "PM");
+        sprintf(tmp, "%d:%02d %s", (h % 12 == 0) ? 12 : h % 12, m, h < 12 ? "AM" : "PM");
     } else {
-        _snprintf(tmp, sizeof(tmp), "%02d:%02d", h, m);
+        sprintf(tmp, "%02d:%02d", h, m);
     }
-    tmp[sizeof(tmp) - 1] = '\0';
     stlcpy(out, tmp, size);
 }
 
@@ -364,14 +364,15 @@ wxclock(const CHAR *hhmm, const CHAR *cc, CHAR *out, INT size)
 static VOID
 wxtemp(double c, GBOOL metric, CHAR *out, INT size)
 {
-    CHAR tmp[16];
+    CHAR tmp[24];
+
+    if (c < -99.0 || c > 99.0) c = 0.0;
 
     if (metric) {
-        _snprintf(tmp, sizeof(tmp), "%d\370C", wxround(c));
+        sprintf(tmp, "%d\370C", wxround(c));
     } else {
-        _snprintf(tmp, sizeof(tmp), "%d\370F", wxround(c * 9.0 / 5.0 + 32.0));
+        sprintf(tmp, "%d\370F", wxround(c * 9.0 / 5.0 + 32.0));
     }
-    tmp[sizeof(tmp) - 1] = '\0';
     stlcpy(out, tmp, size);
 }
 
@@ -390,11 +391,10 @@ wxwind(double kmh, INT deg, GBOOL metric, GBOOL brief, CHAR *out, INT size)
 
     wxcompass(deg, dir, sizeof(dir));
     if (metric) {
-        _snprintf(tmp, sizeof(tmp), brief ? "%s %dkm/h" : "%s %d km/h", dir, wxround(kmh));
+        sprintf(tmp, brief ? "%s %dkm/h" : "%s %d km/h", dir, wxround(kmh));
     } else {
-        _snprintf(tmp, sizeof(tmp), brief ? "%s %dmph" : "%s %d mph", dir, wxround(kmh * 0.621371));
+        sprintf(tmp, brief ? "%s %dmph" : "%s %d mph", dir, wxround(kmh * 0.621371));
     }
-    tmp[sizeof(tmp) - 1] = '\0';
     stlcpy(out, tmp, size);
 }
 
@@ -404,12 +404,12 @@ wxpress(double hpa, GBOOL metric, CHAR *out, INT size)
 {
     CHAR tmp[24];
 
+    if (hpa < 0.0 || hpa > 2000.0) hpa = 1013.0;
     if (metric) {
-        _snprintf(tmp, sizeof(tmp), "%d hPa", wxround(hpa));
+        sprintf(tmp, "%d hPa", wxround(hpa));
     } else {
-        _snprintf(tmp, sizeof(tmp), "%.2f in", hpa * 0.02953);
+        sprintf(tmp, "%.2f in", hpa * 0.02953);
     }
-    tmp[sizeof(tmp) - 1] = '\0';
     stlcpy(out, tmp, size);
 }
 
@@ -670,9 +670,8 @@ wxgeocode(INT chan, const CHAR *text)
 
     wxsplit(text, nm, sizeof(nm), hint, sizeof(hint));
     wxenc(enc, sizeof(enc), nm);
-    _snprintf(address, sizeof(address),
-              "http://geocoding-api.open-meteo.com/v1/search?name=%s&count=10&language=en&format=json", enc);
-    address[sizeof(address) - 1] = '\0';
+    sprintf(address,
+            "http://geocoding-api.open-meteo.com/v1/search?name=%s&count=10&language=en&format=json", enc);
     stlcpy(wxu[chan].query, text, WXQLEN);
     if (!wxget(chan, address, WXS_GEO)) wxu[chan].stage = WXS_FAIL;
 }
@@ -683,7 +682,7 @@ wxforecast(INT chan)
 {
     CHAR address[640];
 
-    _snprintf(address, sizeof(address),
+    sprintf(address,
         "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
         "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,"
         "wind_speed_10m,wind_direction_10m,pressure_msl"
@@ -691,7 +690,6 @@ wxforecast(INT chan)
         "wind_speed_10m_max,wind_direction_10m_dominant,sunrise,sunset"
         "&timezone=auto&forecast_days=7",
         wxu[chan].loc.lat, wxu[chan].loc.lon);
-    address[sizeof(address) - 1] = '\0';
     if (!wxget(chan, address, WXS_WX)) wxu[chan].stage = WXS_FAIL;
 }
 
@@ -739,6 +737,7 @@ wxgeodone(INT chan, cJSON *root)
     setmem((CHAR *)&u->loc, sizeof(u->loc), 0);
     u->loc.lat = wxnum(cJSON_GetObjectItem(r, "latitude"), 0.0);
     u->loc.lon = wxnum(cJSON_GetObjectItem(r, "longitude"), 0.0);
+    if (u->loc.lat < -90.0 || u->loc.lat > 90.0 || u->loc.lon < -180.0 || u->loc.lon > 180.0) return FALSE;
     wxstr(c, u->loc.cc, sizeof(u->loc.cc));
     {
         CHAR tmp[48], reg[24], cn[4];
@@ -826,7 +825,7 @@ wxhttp(struct URL *url)
     INT chan = url->usrnum;
     struct wxusr *u = &wxu[chan];
     INT stage = u->stage;
-    cJSON *root = NULL;
+    cJSON *root;
     GBOOL ok = FALSE;
 
     u->url = NULL;
@@ -1022,23 +1021,22 @@ wxshowfcst(INT chan, struct wxdata *d)
                 break;
             case 1:
                 wxtemp(d->day[i].hi, metric, text, sizeof(text));
-                _snprintf(tmp, sizeof(tmp), "%s %s", lbl[0], text);
+                sprintf(tmp, "%s %s", lbl[0], text);
                 col = "\033[1;31m";
                 break;
             case 2:
                 wxtemp(d->day[i].lo, metric, text, sizeof(text));
-                _snprintf(tmp, sizeof(tmp), "%s %s", lbl[1], text);
+                sprintf(tmp, "%s %s", lbl[1], text);
                 col = "\033[1;36m";
                 break;
             case 3:
-                _snprintf(tmp, sizeof(tmp), "%s %d%%", lbl[2], d->day[i].pop);
+                sprintf(tmp, "%s %d%%", lbl[2], d->day[i].pop);
                 col = "\033[0;36m";
                 break;
             default:
                 wxwind(d->day[i].wind, d->day[i].wdir, metric, TRUE, tmp, sizeof(tmp));
                 break;
             }
-            tmp[sizeof(tmp) - 1] = '\0';
             wxcell(row, sizeof(row), col, tmp);
         }
         stlcat(row, "\033[0;1;34m\272", sizeof(row));
@@ -1204,7 +1202,7 @@ wxtvfill(INT id, CHAR *out, INT size)
         wxtemp(d->now.feels, metric, out, size);
         break;
     case TV_HUM:
-        _snprintf(tmp, sizeof(tmp), "%d%%", d->now.hum);
+        sprintf(tmp, "%d%%", d->now.hum);
         stlcpy(out, tmp, size);
         break;
     case TV_WIND:
@@ -1220,7 +1218,7 @@ wxtvfill(INT id, CHAR *out, INT size)
         wxtemp(d->day[0].lo, metric, out, size);
         break;
     case TV_POP:
-        _snprintf(tmp, sizeof(tmp), "%d%%", d->day[0].pop);
+        sprintf(tmp, "%d%%", d->day[0].pop);
         stlcpy(out, tmp, size);
         break;
     case TV_RISE:
