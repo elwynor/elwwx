@@ -7,7 +7,7 @@
                      /_____/_____/__/|__/  |__/|__//_/|_|
 
 
-                                  Version 0.1
+                                  Version 1.00
                     Copyright (c) 2026 Elwynor Technologies
 </pre>
 

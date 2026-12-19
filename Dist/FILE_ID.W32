@@ -1,0 +1,5 @@
+ELWWX v1.00 Weather for Worldgroup 3.2
+Current conditions and a 7 day colour
+forecast from open-meteo.com. Text variables
+for menus, /weather and /forecast.
+Includes GALHTTP from V10

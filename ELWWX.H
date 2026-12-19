@@ -9,7 +9,7 @@
  *                                                                           *
  ****************************************************************************/
 
-#define WXVERSION "0.1"
+#define WXVERSION "1.00"
 
 //  Message-number definitions derived from "elwwx.msg"  
 #define WXBBSLOC    1

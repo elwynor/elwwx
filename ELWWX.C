@@ -1,6 +1,6 @@
 /*****************************************************************************
  *                                                                           *
- *    ELWWX  Weather                                                v0.1     *
+ *    ELWWX  Weather                                                v1.00    *
  *                                                                           *
  *    Current conditions and a 7 day forecast from open-meteo.com, for the   *
  *    user's own location (account location field, which ELWIPLOC can fill   *
