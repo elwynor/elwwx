@@ -87,6 +87,7 @@
 #define WXS_SHOW   5                /* data is cached: pump shows it        */
 #define WXS_NOTFND 6                /* tell the user it wasn't found        */
 #define WXS_FAIL   7                /* tell the user the service failed     */
+#define WXS_PICK   8                /* several places match: show the list  */
 
 /* what to show when data arrives */
 #define WXW_NONE   0
@@ -99,6 +100,9 @@
 #define WXM_ASKL   3                /* asked for a place, then conditions   */
 #define WXM_PAUSE  4                /* forecast on screen, waiting for ENTER*/
 #define WXM_WAIT   5                /* waiting on the network               */
+#define WXM_PICK   6                /* "did you mean": waiting for a number */
+
+#define WXMAXC     8                /* places offered in a "did you mean"   */
 
 #define WXU_AUTO   0
 #define WXU_METRIC 1
@@ -160,6 +164,11 @@ struct wxusr {                      /* per channel (never in the VDA)       */
     CHAR dtext[WXQLEN];             /*   ... the place text                 */
     time_t nextauto;                /* no automatic lookup before this      */
     struct wxloc loc;               /* geocode result in transit            */
+    struct wxloc cand[WXMAXC];      /* places offered to choose from        */
+    INT ncand;                      /*   ... how many                       */
+    INT pwant;                      /*   ... what to show once one is chosen */
+    GBOOL pglobal;                  /*   ... and whether it was a global cmd */
+    GBOOL gpick;                    /* next input line answers the list     */
     struct URL *url;                /* request in flight                    */
 };
 
@@ -639,7 +648,7 @@ wxpick(cJSON *results, const CHAR *hint)
             if (strstr(t, h) != NULL) return r;
         }
     }
-    return cJSON_GetArrayItem(results, 0);
+    return NULL;                            /* the hint matched nothing */
 }
 
 /* ------------------------------------------------------------------------ */
@@ -786,43 +795,99 @@ wxclip(cJSON *item, CHAR *out, INT size)
     stlcpy(out, t != NULL ? t + 1 : "", size);
 }
 
-/* wxgeodone - a geocode answer arrived; returns TRUE if a place was found */
+/* wxfillloc - turn one geocoder result into a place; FALSE if it is unusable */
 static GBOOL
+wxfillloc(struct wxloc *loc, cJSON *r)
+{
+    CHAR tmp[48], reg[24], cn[4];
+
+    setmem((CHAR *)loc, sizeof(*loc), 0);
+    loc->lat = wxnum(cJSON_GetObjectItem(r, "latitude"), 0.0);
+    loc->lon = wxnum(cJSON_GetObjectItem(r, "longitude"), 0.0);
+    if (loc->lat < -90.0 || loc->lat > 90.0 || loc->lon < -180.0 || loc->lon > 180.0) return FALSE;
+    wxstr(cJSON_GetObjectItem(r, "country_code"), loc->cc, sizeof(loc->cc));
+    wxstr(cJSON_GetObjectItem(r, "name"), tmp, sizeof(tmp));
+    wxstr(cJSON_GetObjectItem(r, "admin1"), reg, sizeof(reg));
+    wxstr(cJSON_GetObjectItem(r, "country_code"), cn, sizeof(cn));
+    if (reg[0] != '\0' && strlen(tmp) + strlen(reg) + 2 < sizeof(loc->name)) {
+        stlcat(tmp, ", ", sizeof(tmp));
+        stlcat(tmp, reg, sizeof(tmp));
+    }
+    if (cn[0] != '\0' && strlen(tmp) + 4 < sizeof(loc->name)) {
+        stlcat(tmp, ", ", sizeof(tmp));
+        stlcat(tmp, cn, sizeof(tmp));
+    }
+    stlcpy(loc->name, tmp, sizeof(loc->name));
+    return TRUE;
+}
+
+/* wxisplace - TRUE for towns, cities, regions and countries (not peaks or airports) */
+static GBOOL
+wxisplace(cJSON *r)
+{
+    cJSON *f = cJSON_GetObjectItem(r, "feature_code");
+
+    if (f == NULL || !cJSON_IsString(f)) return TRUE;
+    return (strncmp(f->valuestring, "PPL", 3) == 0 || strncmp(f->valuestring, "PCL", 3) == 0 ||
+            strncmp(f->valuestring, "ADM", 3) == 0) ? TRUE : FALSE;
+}
+
+/* wxgeodone - a geocode answer arrived.  Returns 0 if nothing was found,   */
+/* 1 if one place was settled on (in u->loc), 2 if several places fit and   */
+/* the user must choose (in u->cand).  Places taken from the account field  */
+/* never ask: they get the best match.                                      */
+static INT
 wxgeodone(INT chan, cJSON *root)
 {
     struct wxusr *u = &wxu[chan];
-    cJSON *results = cJSON_GetObjectItem(root, "results"), *r, *n, *a, *c;
-    CHAR nm[WXQLEN], hint[WXQLEN];
+    cJSON *results = cJSON_GetObjectItem(root, "results"), *r;
+    CHAR nm[WXQLEN], hint[WXQLEN], want[WXQLEN];
+    double pop[WXMAXC];
+    INT pass, nexact = 0, n = 0, k;
 
-    if (results == NULL || !cJSON_IsArray(results) || cJSON_GetArraySize(results) == 0) return FALSE;
+    u->ncand = 0;
+    if (results == NULL || !cJSON_IsArray(results) || cJSON_GetArraySize(results) == 0) return 0;
     wxsplit(u->query, nm, sizeof(nm), hint, sizeof(hint));
-    r = wxpick(results, hint);
-    if (r == NULL) return FALSE;
-    n = cJSON_GetObjectItem(r, "name");
-    a = cJSON_GetObjectItem(r, "admin1");
-    c = cJSON_GetObjectItem(r, "country_code");
-    setmem((CHAR *)&u->loc, sizeof(u->loc), 0);
-    u->loc.lat = wxnum(cJSON_GetObjectItem(r, "latitude"), 0.0);
-    u->loc.lon = wxnum(cJSON_GetObjectItem(r, "longitude"), 0.0);
-    if (u->loc.lat < -90.0 || u->loc.lat > 90.0 || u->loc.lon < -180.0 || u->loc.lon > 180.0) return FALSE;
-    wxstr(c, u->loc.cc, sizeof(u->loc.cc));
-    {
-        CHAR tmp[48], reg[24], cn[4];
-
-        wxstr(n, tmp, sizeof(tmp));
-        wxstr(a, reg, sizeof(reg));
-        wxstr(c, cn, sizeof(cn));
-        if (reg[0] != '\0' && strlen(tmp) + strlen(reg) + 2 < sizeof(u->loc.name)) {
-            stlcat(tmp, ", ", sizeof(tmp));
-            stlcat(tmp, reg, sizeof(tmp));
-        }
-        if (cn[0] != '\0' && strlen(tmp) + 4 < sizeof(u->loc.name)) {
-            stlcat(tmp, ", ", sizeof(tmp));
-            stlcat(tmp, cn, sizeof(tmp));
-        }
-        stlcpy(u->loc.name, tmp, sizeof(u->loc.name));
+    if (hint[0] != '\0') {                  /* "city, state/country": the hint decides */
+        r = wxpick(results, hint);
+        if (r != NULL) return wxfillloc(&u->loc, r) ? 1 : 0;
     }
-    return TRUE;
+    if (u->autoq) {
+        r = cJSON_GetArrayItem(results, 0);
+        return wxfillloc(&u->loc, r) ? 1 : 0;
+    }
+    wxlow(want, sizeof(want), nm);
+    for (pass = 0; pass < 2; pass++) {        /* pass 0: exact name matches, pass 1: the rest */
+        cJSON_ArrayForEach(r, results) {
+            struct wxloc loc;
+            CHAR have[WXQLEN];
+            GBOOL exact;
+
+            if (n >= WXMAXC) break;
+            if (!wxisplace(r) || !wxfillloc(&loc, r)) continue;
+            wxstr(cJSON_GetObjectItem(r, "name"), have, sizeof(have));
+            wxlow(have, sizeof(have), have);
+            exact = (strcmp(have, want) == 0) ? TRUE : FALSE;
+            if (exact != (pass == 0 ? TRUE : FALSE)) continue;
+            for (k = 0; k < n; k++) if (strcmp(u->cand[k].name, loc.name) == 0) break;
+            if (k < n) continue;              /* same label already listed */
+            u->cand[n] = loc;
+            pop[n] = wxnum(cJSON_GetObjectItem(r, "population"), 0.0);
+            n++;
+            if (pass == 0) nexact++;
+        }
+    }
+    if (n == 0) {                             /* only peaks and the like: take the first */
+        r = cJSON_GetArrayItem(results, 0);
+        return wxfillloc(&u->loc, r) ? 1 : 0;
+    }
+    if (n == 1 || nexact == 1 ||
+        (nexact > 1 && pop[0] >= 100000.0 && pop[0] >= 5.0 * pop[1])) {
+        u->loc = u->cand[0];                  /* one clear answer */
+        return 1;
+    }
+    u->ncand = n;
+    return 2;
 }
 
 /* wxwxdone - a forecast arrived: file it in the cache; TRUE if it was good */
@@ -904,8 +969,12 @@ wxhttp(struct URL *url)
         root = cJSON_Parse(url->response.body);
         if (root != NULL) {
             if (stage == WXS_GEO) {
-                if (wxgeodone(chan, root)) {
+                INT found = wxgeodone(chan, root);
+
+                if (found == 1) {
                     u->stage = WXS_NEEDWX;
+                } else if (found == 2) {
+                    u->stage = WXS_PICK;
                 } else {
                     u->stage = (u->tryn == 0 && u->autoq) ? WXS_NEEDBB : WXS_NOTFND;
                 }
@@ -1143,6 +1212,49 @@ wxdeliver(INT chan)
     u->global = FALSE;
 }
 
+/* wxpicklist - several places fit: show them and wait for a number */
+static VOID
+wxpicklist(INT chan)
+{
+    struct wxusr *u = &wxu[chan];
+    INT k;
+
+    setmbk(wxmsg);
+    prfmsg(WXPKHDR, u->query);
+    for (k = 0; k < u->ncand; k++) prf("  %d. %s\n", k + 1, u->cand[k].name);
+    prfmsg(WXPKFTR, u->ncand);
+    rstmbk();
+    outprf(chan);
+    u->pwant = u->want;
+    u->pglobal = u->global;
+    u->want = WXW_NONE;
+    u->global = FALSE;
+    u->stage = WXS_IDLE;
+    if (u->pglobal) u->gpick = TRUE; else usroff(chan)->substt = WXM_PICK;
+}
+
+/* wxchoose - the current user picked place k (counting from 0) from the list */
+static VOID
+wxchoose(INT k)
+{
+    struct wxusr *u = &wxu[usrnum];
+    CHAR text[WXQLEN];
+
+    u->loc = u->cand[k];
+    wxfmt(text, sizeof(text), "@%.3f,%.3f", u->loc.lat, u->loc.lon);
+    wxkey(u->key, sizeof(u->key), text);    /* keyed by position, so nobody else's "hell" is ours */
+    u->want = u->pwant;
+    u->global = u->pglobal;
+    u->autoq = FALSE;
+    u->tryn = 0;
+    u->ncand = 0;
+    u->gpick = FALSE;
+    u->stage = (wxfind(u->key) != NULL) ? WXS_SHOW : WXS_NEEDWX;
+    setmbk(wxmsg);
+    prfmsg(WXLOOK, u->loc.name);
+    rstmbk();
+}
+
 /* wxpump - every few seconds: second requests, deliveries, failures */
 VOID
 wxpump(VOID)
@@ -1183,6 +1295,9 @@ wxpump(VOID)
         }
         case WXS_SHOW:
             wxdeliver(i);
+            break;
+        case WXS_PICK:
+            wxpicklist(i);
             break;
         case WXS_NOTFND:
         case WXS_FAIL:
@@ -1406,7 +1521,10 @@ wxreset(INT chan)
     if (u->url == NULL) {
         u->stage = WXS_IDLE;
         u->want = WXW_NONE;
+        setmem((CHAR *)&u->loc, sizeof(u->loc), 0);
     }
+    u->ncand = 0;
+    u->gpick = FALSE;
     u->units = WXU_AUTO;
     u->global = FALSE;
     u->gpause = FALSE;
@@ -1474,6 +1592,23 @@ wxlookup(INT want)
     rstrin();
     stlcpy(text, skpwht(input), sizeof(text));
     if (text[0] == '\0') {
+        if (u->loc.name[0] != '\0' && u->key[0] != '\0' && u->stage == WXS_IDLE && u->url == NULL) {
+            u->global = FALSE;              /* ENTER means "the place on screen" */
+            u->want = want;
+            u->autoq = FALSE;
+            u->tryn = 0;
+            if (wxfind(u->key) != NULL) {
+                wxdeliver(usrnum);          /* it has already been sent... */
+                clrprf();                   /* ...so the caller must not send it again */
+                return;
+            }
+            u->stage = WXS_NEEDWX;          /* stale: ask again for the same spot */
+            usrptr->substt = WXM_WAIT;
+            setmbk(wxmsg);
+            prfmsg(WXLOOK, u->loc.name);
+            rstmbk();
+            return;
+        }
         wxuserloc(usrnum, text, sizeof(text));
         autoq = TRUE;
     }
@@ -1506,6 +1641,26 @@ wxmain(VOID)
     }
     case WXM_WAIT:
         break;                              /* the pump will answer */
+    case WXM_PICK: {
+        INT k = (margc > 0 && isdigit((UCHAR)margv[0][0])) ? atoi(margv[0]) : 0;
+
+        setmbk(wxmsg);
+        if (k >= 1 && k <= u->ncand) {
+            rstmbk();
+            wxchoose(k - 1);
+            usrptr->substt = WXM_WAIT;
+        } else if (margc == 0 || margv[0][0] == '\0') {
+            u->ncand = 0;
+            prfmsg(WXPKCAN);
+            prfmsg(WXMPROM);
+            rstmbk();
+            usrptr->substt = WXM_MENU;
+        } else {
+            prfmsg(WXPKFTR, u->ncand);
+            rstmbk();
+        }
+        break;
+    }
     case WXM_PAUSE:
         rstrxf();                           /* give the pager back */
         wxshownow(usrnum);
@@ -1560,6 +1715,24 @@ wxglobal(VOID)
     INT want;
     CHAR text[WXQLEN];
 
+    if (u->gpick) {                         /* the answer to a "did you mean" list */
+        INT k = (margc > 0 && isdigit((UCHAR)margv[0][0])) ? atoi(margv[0]) : 0;
+
+        if (k >= 1 && k <= u->ncand) {
+            wxchoose(k - 1);                /* the pump delivers it */
+            outprf(usrnum);
+            return 1;
+        }
+        u->gpick = FALSE;
+        u->ncand = 0;
+        if (margc == 0 || margv[0][0] != '/') {
+            setmbk(wxmsg);
+            prfmsg(WXPKCAN);
+            rstmbk();
+            outprf(usrnum);
+            return 1;
+        }                                   /* a new command: carry on below */
+    }
     if (u->gpause) {                        /* the key that ends a /forecast */
         u->gpause = FALSE;
         rstrxf();

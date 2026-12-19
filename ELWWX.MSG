@@ -286,3 +286,15 @@ WXTBLNK {[0;44m[0;37;44m         [0m
 } T ELWWX tile: unknown conditions
 
 WXMPROM {[1;36m F[0;37morecast  [1;36mL[0;37mocation  [1;36mU[0;37mnits  [1;36mX[0;37m exit: } T ELWWX: Module menu prompt
+
+WXPKHDR {[0;37m
+Several places match "%s". Did you mean:
+
+} T ELWWX: Did-you-mean list heading
+
+WXPKFTR {[0;37m
+Number (1-%d), or ENTER to cancel: } T ELWWX: Did-you-mean prompt
+
+WXPKCAN {[0;37m
+OK, cancelled.
+} T ELWWX: Did-you-mean cancelled
