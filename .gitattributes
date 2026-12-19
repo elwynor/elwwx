@@ -1,0 +1,8 @@
+*.MSG text eol=crlf
+*.MDF text eol=crlf
+*.H text eol=crlf
+*.C text eol=crlf
+*.DOC text eol=crlf
+*.md text eol=crlf
+*.txt text eol=crlf
+*.MSG -text

@@ -1,0 +1,6 @@
+; Filename: ELWWX_EXP.DEF
+LIBRARY ELWWX.DLL
+; *** Visual Studio 2022 EXPORT ALIASES ONLY ***
+; Weather - Copyright (c) 2026 Elwynor Technologies
+EXPORTS
+	_init__elwwx=init__elwwx	@1
