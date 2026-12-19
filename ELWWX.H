@@ -53,3 +53,4 @@
 #define WXTSLTD    40
 #define WXTSLTN    41
 #define WXTBLNK    42
+#define WXMPROM   43

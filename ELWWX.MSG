@@ -23,14 +23,14 @@ WXUNITS {Units: AUTO} S 8 ELWWX: Units (AUTO, METRIC or IMPERIAL)
 LEVEL6 {Elwynor: Weather (ELWWX)}
 
 WXNOW {
-[0;1;34mฺฤ [1;37mLBWX_CITY[1;34m ฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤ [0;37mL,WX_DATE L(WX_TIME[1;34m ฤฟ
+[0;1;34mฺฤ [1;37mLHWX_CITY[1;34m ฤฤฤฤฤฤฤฤฤ [0;37mL,WX_DATE L(WX_TIME[1;34m ฤฟ
 [0m N!WX_ICON1  [1;37mL>WX_COND[0m
  N!WX_ICON2  [1;33mL(WX_TEMP[0;37m feels like N!WX_FEELS
  N!WX_ICON3  [0;37mHumidity [1;37mL%WX_HUM[0;37m Wind [1;37mN!WX_WIND
  N!WX_ICON4  [0;37mPressure [1;37mL)WX_PRESS[0;37m Today [1;31mN!WX_HI[0;37m / [1;36mN!WX_LO
  N!WX_ICON5  [0;37mSunrise [1;37mL)WX_SUNRISE[0;37m Sunset [1;37mN!WX_SUNSET
 [1;34mภฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤฤู
-[1;36m F[0;37morecast  [1;36mL[0;37mocation  [1;36mU[0;37mnits  [1;36mX[0;37m exit: } T ELWWX: Current conditions screen
+[0m} T ELWWX: Current conditions screen
 
 WXASKLOC {
 [0;37mWeather for where? (city, city/state, country, or postal code)
@@ -69,7 +69,7 @@ WXFHDR {[1;34mษอออ [1;37m7-DAY FORECAST [1;34mอออออออออออออออออออออออออออออออ
 WXFSEP {[1;34mฬออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออน
 } T ELWWX: Forecast separator
 
-WXFFTR {[1;34mบ [0;37mSunrise [1;33mL)WX_SUNRISE[0;37mSunset [1;33mL)WX_SUNSET[0;37mUnits L*WX_UNITS[0;37mData: open-meteo.com      [1;34mบ
+WXFFTR {[1;34mบ [0;37mSunrise [1;33mL)WX_SUNRISE[0;37mSunset [1;33mL)WX_SUNSET[0;37mUnits L*WX_UNITS[0;37m Data: open-meteo.com     [1;34mบ
 ศออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออออผ
 } T ELWWX: Forecast footer
 
@@ -284,3 +284,5 @@ WXTBLNK {[0;44m[0;37;44m         [0m
 [0;44m[0;37;44m         [0m
 [0;44m[0;37;44m         [0m
 } T ELWWX tile: unknown conditions
+
+WXMPROM {[1;36m F[0;37morecast  [1;36mL[0;37mocation  [1;36mU[0;37mnits  [1;36mX[0;37m exit: } T ELWWX: Module menu prompt

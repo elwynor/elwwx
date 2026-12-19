@@ -266,7 +266,9 @@ wxround(double x)
     return (INT)floor(x + 0.5);
 }
 
-/* wxline - copy line n (from 0) of a multi-line message into out */
+/* wxline - copy line n (from 0) of a multi-line message into out.  The    */
+/* engine's compiled messages end a line with a bare CR; the source MSG has */
+/* CR LF.  Accept CR, LF or either pair as one line break.                  */
 static VOID
 wxline(const CHAR *msg, INT n, CHAR *out, INT size)
 {
@@ -275,12 +277,17 @@ wxline(const CHAR *msg, INT n, CHAR *out, INT size)
     out[0] = '\0';
     if (msg == NULL) return;
     while (n > 0 && *msg != '\0') {
-        if (*msg == '\n') n--;
-        msg++;
+        if (*msg == '\r' || *msg == '\n') {
+            CHAR first = *msg++;
+
+            if ((*msg == '\r' || *msg == '\n') && *msg != first) msg++;
+            n--;
+        } else {
+            msg++;
+        }
     }
-    while (*msg != '\0' && *msg != '\n' && o < size - 1) {
-        if (*msg != '\r') out[o++] = *msg;
-        msg++;
+    while (*msg != '\0' && *msg != '\r' && *msg != '\n' && o < size - 1) {
+        out[o++] = *msg++;
     }
     out[o] = '\0';
 }
@@ -725,11 +732,46 @@ wxnum(cJSON *item, double def)
     return (item != NULL && cJSON_IsNumber(item)) ? item->valuedouble : def;
 }
 
+/* wxcp437 - convert UTF-8 text to the board's CP437, in place.  Letters    */
+/* CP437 has keep their glyph, other Latin letters fold to plain ASCII, and */
+/* anything else becomes '?'.  The result is never longer than the source.  */
+static VOID
+wxcp437(CHAR *s)
+{
+    static const CHAR l1[] =       /* U+00C0..U+00FF */
+        "AAAA\216\217\222\200E\220EEIIIID\245OOOO\231xOUUU\232YT\341"
+        "\205\240\203a\204\206\221\207\212\202\210\211\215\241\214\213d\244\225\242\223o\224\366o\227\243\226\201yt\230";
+    static const CHAR la[] =       /* U+0100..U+017F */
+        "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiIiJjKkkLlLlLlLlLl"
+        "NnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    CHAR *w = s;
+    unsigned int cp;
+
+    while (*s != '\0') {
+        UCHAR c = (UCHAR)*s++;
+
+        if (c < 0x80) {
+            *w++ = (CHAR)c;
+        } else if (c >= 0xC2 && c < 0xE0 && ((UCHAR)*s & 0xC0) == 0x80) {
+            cp = ((unsigned int)(c & 0x1F) << 6) | (unsigned int)((UCHAR)*s++ & 0x3F);
+            if (cp >= 0xC0 && cp <= 0xFF) *w++ = l1[cp - 0xC0];
+            else if (cp >= 0x100 && cp <= 0x17F) *w++ = la[cp - 0x100];
+            else if (cp == 0xA3) *w++ = (CHAR)0x9C;                 /* pound */
+            else *w++ = '?';
+        } else {
+            *w++ = '?';                                             /* anything longer */
+            while (((UCHAR)*s & 0xC0) == 0x80) s++;
+        }
+    }
+    *w = '\0';
+}
+
 /* wxstr - copy a string value, else empty */
 static VOID
 wxstr(cJSON *item, CHAR *out, INT size)
 {
     stlcpy(out, (item != NULL && cJSON_IsString(item)) ? item->valuestring : "", size);
+    wxcp437(out);
 }
 
 /* wxclip - the part of "2026-12-18T07:23" after the T */
@@ -958,6 +1000,7 @@ wxshownow(INT chan)
 {
     setmbk(wxmsg);
     prfmsg(WXNOW);
+    if (usroff(chan)->state == wxstt) prfmsg(WXMPROM);   /* /weather from elsewhere: no module prompt */
     rstmbk();
     outprf(chan);
 }
@@ -1152,7 +1195,7 @@ wxpump(VOID)
                 if (usroff(i)->state == wxstt) {
                     usroff(i)->substt = WXM_MENU;
                     setmbk(wxmsg);
-                    prfmsg(WXNOGOOD);
+                    prfmsg(WXMPROM);                /* back to the module's own prompt */
                     rstmbk();
                     outprf(i);
                 }
@@ -1531,8 +1574,10 @@ wxglobal(VOID)
         return 0;
     }
     if (margc > 1) {                        /* /weather paris */
+        INT cmdlen = (INT)strlen(margv[0]); /* before rstrin() joins the words */
+
         rstrin();
-        stlcpy(text, skpwht(input + strlen(margv[0])), sizeof(text));
+        stlcpy(text, skpwht(input + cmdlen), sizeof(text));
     } else {
         wxuserloc(usrnum, text, sizeof(text));
     }
