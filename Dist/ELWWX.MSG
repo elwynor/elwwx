@@ -18,7 +18,7 @@ WXCACHE {Weather cache, in minutes: 15} N 1 120 ELWWX: cache minutes
  other places, Celsius, km/h and hPa everywhere else. METRIC or
  IMPERIAL forces one for everybody (users can still toggle with U).
 
-WXUNITS {Units: AUTO} S 8 ELWWX: Units (AUTO, METRIC or IMPERIAL)
+WXUNITS {AUTO} S 8 ELWWX: Units (AUTO, METRIC or IMPERIAL)
 
 LEVEL6 {Elwynor: Weather (ELWWX)}
 
@@ -298,3 +298,31 @@ Number (1-%d), or ENTER to cancel: } T ELWWX: Did-you-mean prompt
 WXPKCAN {[0;37m
 OK, cancelled.
 } T ELWWX: Did-you-mean cancelled
+
+WXMPROMS {[1;36m F[0;37morecast  [1;36mL[0;37mocation  [1;36mU[0;37mnits  [1;36mX[0;37m exit  [1;36mS[0;37metup: } T ELWWX: Module menu prompt for SysOps
+
+WXSETS {
+[1;33mWeather settings[0;37m  (changes apply at once)
+
+[1;36m 1[0;37m) BBS location    [1;37m%s [1;30m%s
+[1;36m 2[0;37m) Cache minutes   [1;37m%s [1;30m%s
+[1;36m 3[0;37m) Units           [1;37m%s [1;30m%s
+
+[0;37mSetting 1-3, R to reset all, X to go back: } T ELWWX: SysOp settings screen
+
+WXSETVAL {[0;37m
+%s is [1;37m%s[0;37m.
+New value (%s), ENTER to keep it,
+or - for the ELWWX.MSG value: } T ELWWX: SysOp new setting value
+
+WXSETOK {[1;32m
+Saved.
+[0;37m} T ELWWX: Setting saved
+
+WXSETBAD {[1;31m
+That isn't %s. Nothing changed.
+[0;37m} T ELWWX: Bad setting value
+
+WXSETNO {[1;31m
+Settings can't be saved: ELWWXCF.DAT is missing.
+[0;37m} T ELWWX: No settings file

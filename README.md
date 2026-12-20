@@ -40,6 +40,20 @@
  L = look up another place, U = change units, X = exit.
  The forecast is drawn to fit an 80 column by 20 row screen.
 
+## SYSOP SETTINGS
+
+ SysOps (SYSOP or MASTER key) also see S = setup in the module. It changes
+ these while the board is running, with no restart:
+
+ BBS location       the place used when a caller has none
+ Cache minutes      1 to 120, how long a lookup is kept
+ Units              AUTO, METRIC or IMPERIAL
+
+ A value set here is kept in ELWWXCF.DAT and takes the place of the one in
+ ELWWX.MSG. Enter - for a setting, or R for all of them, to go back to what
+ ELWWX.MSG says, so you can still configure ELWWX the traditional way. Every
+ change is noted in the audit trail with the SysOp's User-ID.
+
 ## TEXT VARIABLES
 
  Use these in menus and messages. They show the weather at the caller's
@@ -65,7 +79,8 @@
  The weather pictures are ordinary messages in ELWWX.MSG (WXTCLRD, WXTRAND
  and so on, a D or N on the end for day or night). Each is 9 columns by 5
  rows. Change them however you like, but keep every row 9 columns wide.
- Restart the BBS after changing ELWWX.MSG.
+ Restart the BBS after changing ELWWX.MSG. When upgrading, keep your existing
+ ELWWXCF.DAT so your online settings stay.
 
  Weather data comes from open-meteo.com (free for non-commercial use, with
  attribution). Please keep the "Data: open-meteo.com" credit in the forecast.

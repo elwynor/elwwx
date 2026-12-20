@@ -57,3 +57,9 @@
 #define WXPKHDR   44
 #define WXPKFTR   45
 #define WXPKCAN   46
+#define WXMPROMS  47
+#define WXSETS    48
+#define WXSETVAL  49
+#define WXSETOK   50
+#define WXSETBAD  51
+#define WXSETNO   52

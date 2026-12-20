@@ -482,3 +482,6 @@ FodyWeavers.xsd
 Dist/*.zip
 
 # End of https://www.toptal.com/developers/gitignore/api/visualstudio,c,c++
+
+# Btrieve virgin files built from the .BCR
+GCVIRDAT/

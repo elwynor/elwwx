@@ -7,7 +7,10 @@
 
 DEFILE =
 
-VIRFILES =
+VIRDIR = .\GCVIRDAT
+
+VIRFILES = \
+     GCVIRDAT\elwwxcf.vir
 
 !if $(OS) == WNT
 DLLLIB = $(DLLLIB) wgserver.lib galgsbl.lib galtcpip.lib galdns.lib galhttp.lib

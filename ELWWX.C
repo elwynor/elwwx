@@ -101,6 +101,11 @@
 #define WXM_PAUSE  4                /* forecast on screen, waiting for ENTER*/
 #define WXM_WAIT   5                /* waiting on the network               */
 #define WXM_PICK   6                /* "did you mean": waiting for a number */
+#define WXM_SET    7                /* SysOp at the settings screen         */
+#define WXM_SETV   8                /* SysOp typing a new setting value     */
+
+#define WXSETKEY   "SETTINGS"       /* key of the one settings record       */
+#define WXSETVER   1                /* settings record version              */
 
 #define WXMAXC     8                /* places offered in a "did you mean"   */
 
@@ -149,6 +154,21 @@ struct wxdata {                     /* one cached place                     */
     INT ndays;
 };
 
+/* ELWWXCF.DAT: the one record of settings changed online.  A zero or empty */
+/* field means "use the value in ELWWX.MSG".  Packed, and built from types   */
+/* that are the same size in the DOS and 32 bit builds.                      */
+#pragma pack(1)
+struct wxset {
+    CHAR key[10];                   /* WXSETKEY                             */
+    SHORT version;                  /* WXSETVER                             */
+    SHORT cachemin;                 /* minutes, 0 = ELWWX.MSG               */
+    CHAR units[10];                 /* AUTO/METRIC/IMPERIAL, "" = ELWWX.MSG */
+    CHAR bbsloc[WXQLEN];            /* BBS location, "" = ELWWX.MSG         */
+    CHAR editor[UIDSIZ];            /* who last changed it                  */
+    CHAR spare[82];                 /* carve new fields out of here         */
+};
+#pragma pack()
+
 struct wxusr {                      /* per channel (never in the VDA)       */
     INT stage;                      /* WXS_*                                */
     INT want;                       /* WXW_*                                */
@@ -169,6 +189,8 @@ struct wxusr {                      /* per channel (never in the VDA)       */
     INT pwant;                      /*   ... what to show once one is chosen */
     GBOOL pglobal;                  /*   ... and whether it was a global cmd */
     GBOOL gpick;                    /* next input line answers the list     */
+    INT setno;                      /* setting the SysOp is changing, 1-3   */
+    GBOOL moved;                    /* BBS location changed in settings     */
     struct URL *url;                /* request in flight                    */
 };
 
@@ -177,6 +199,11 @@ static CHAR *wxtxt[WXTBLNK + 1];    /* message text copied at init (see wxmsglin
 static INT wxcachemin;              /* WXCACHE option                       */
 static CHAR wxunitopt[16];          /* WXUNITS option                       */
 static CHAR wxbbsplace[WXQLEN];     /* WXBBSLOC option                      */
+static INT wxmsgcache;              /* the three values as ELWWX.MSG has    */
+static CHAR wxmsgunits[16];         /*   them; wxapply() lays the online    */
+static CHAR wxmsgplace[WXQLEN];     /*   settings over these                */
+static struct wxset wxcfg;          /* copy of the settings record          */
+static DFAFILE *wxcfgf;             /* ELWWXCF.DAT, NULL if there is none   */
 static INT wxstt;                   /* our module state                     */
 static struct wxdata wxcache[WXCACHESZ];
 static struct wxusr wxu[MAXNTERM];
@@ -191,6 +218,9 @@ INT wxglobal(VOID);
 VOID wxpump(VOID);
 VOID wxhttp(struct URL *url);
 VOID wxend(VOID);
+static GBOOL wxsysop(VOID);
+static VOID wxapply(VOID);
+static VOID wxcfgload(VOID);
 
 struct module wxmod = {             /* module interface block               */
     "",                             /*    name used to refer to this module */
@@ -1069,7 +1099,7 @@ wxshownow(INT chan)
 {
     setmbk(wxmsg);
     prfmsg(WXNOW);
-    if (usroff(chan)->state == wxstt) prfmsg(WXMPROM);   /* /weather from elsewhere: no module prompt */
+    if (usroff(chan)->state == wxstt) prfmsg(wxsysop() ? WXMPROMS : WXMPROM);   /* /weather from elsewhere: no module prompt */
     rstmbk();
     outprf(chan);
 }
@@ -1310,7 +1340,7 @@ wxpump(VOID)
                 if (usroff(i)->state == wxstt) {
                     usroff(i)->substt = WXM_MENU;
                     setmbk(wxmsg);
-                    prfmsg(WXMPROM);                /* back to the module's own prompt */
+                    prfmsg(wxsysop() ? WXMPROMS : WXMPROM);  /* back to our prompt */
                     rstmbk();
                     outprf(i);
                 }
@@ -1479,10 +1509,12 @@ init__elwwx(VOID)
         wxtxt[i] = (CHAR *)alczer((INT)strlen(t) + 1);
         if (wxtxt[i] != NULL) stlcpy(wxtxt[i], t, (INT)strlen(t) + 1);
     }
-    wxcachemin = numopt(WXCACHE, 1, 120);
-    stlcpy(wxunitopt, stgopt(WXUNITS), sizeof(wxunitopt));
-    stlcpy(wxbbsplace, stgopt(WXBBSLOC), sizeof(wxbbsplace));
+    wxmsgcache = numopt(WXCACHE, 1, 120);
+    stlcpy(wxmsgunits, stgopt(WXUNITS), sizeof(wxmsgunits));
+    stlcpy(wxmsgplace, stgopt(WXBBSLOC), sizeof(wxmsgplace));
     rstmbk();
+    wxcfgload();
+    wxapply();
     for (i = 0; i < MAXNTERM; i++) setmem((CHAR *)&wxu[i], sizeof(wxu[i]), 0);
 
     register_textvar("WX_CITY", tvcity);
@@ -1526,6 +1558,7 @@ wxreset(INT chan)
     u->ncand = 0;
     u->gpick = FALSE;
     u->units = WXU_AUTO;
+    u->moved = FALSE;
     u->global = FALSE;
     u->gpause = FALSE;
     u->dwant = WXW_NONE;
@@ -1566,7 +1599,195 @@ wxhangup(VOID)
 VOID
 wxshutdown(VOID)
 {
+    if (wxcfgf != NULL) dfaClose(wxcfgf);
     clsmsg(wxmsg);
+}
+
+/* ------------------------------------------------------------------------ */
+/* online settings                                                          */
+/* ------------------------------------------------------------------------ */
+
+/* wxapply - the values in force: an online setting, else the MSG file's */
+static VOID
+wxapply(VOID)
+{
+    wxcachemin = (wxcfg.cachemin >= 1 && wxcfg.cachemin <= 120) ? wxcfg.cachemin : wxmsgcache;
+    stlcpy(wxunitopt, wxcfg.units[0] != '\0' ? wxcfg.units : wxmsgunits, sizeof(wxunitopt));
+    stlcpy(wxbbsplace, wxcfg.bbsloc[0] != '\0' ? wxcfg.bbsloc : wxmsgplace, sizeof(wxbbsplace));
+}
+
+/* wxexists - can this file be opened */
+static GBOOL
+wxexists(const CHAR *name)
+{
+    FILE *fp = fopen(name, FOPRB);
+
+    if (fp == NULL) return FALSE;
+    fclose(fp);
+    return TRUE;
+}
+
+/* wxcfgload - open the settings file and read the record, if there is one */
+static VOID
+wxcfgload(VOID)
+{
+    setmem((CHAR *)&wxcfg, sizeof(wxcfg), 0);
+    wxcfgf = NULL;
+    if (!wxexists("ELWWXCF.DAT") && wxexists("ELWWXCF.VIR")) {
+        dfaVirgin("ELWWXCF", NULL);
+    }
+    if (!wxexists("ELWWXCF.DAT")) {
+        shocst("ELWWX", "%s", "ELWWXCF.DAT missing: settings come from ELWWX.MSG");
+        return;
+    }
+    wxcfgf = dfaOpen("ELWWXCF.DAT", sizeof(struct wxset), NULL);
+    dfaSetBlk(wxcfgf);
+    if (!dfaAcqLO(&wxcfg, 0) || wxcfg.version != WXSETVER) {
+        setmem((CHAR *)&wxcfg, sizeof(wxcfg), 0);
+    }
+    wxcfg.units[sizeof(wxcfg.units) - 1] = '\0';
+    wxcfg.bbsloc[sizeof(wxcfg.bbsloc) - 1] = '\0';
+    dfaRstBlk();
+}
+
+/* wxcfgsave - write the record, apply it, and note who did it */
+static VOID
+wxcfgsave(const CHAR *what)
+{
+    struct wxset old;
+    CHAR note[120];
+    INT i;
+
+    stlcpy(wxcfg.key, WXSETKEY, sizeof(wxcfg.key));
+    wxcfg.version = WXSETVER;
+    stlcpy(wxcfg.editor, uacoff(usrnum)->userid, sizeof(wxcfg.editor));
+    dfaSetBlk(wxcfgf);
+    if (dfaAcqLO(&old, 0)) {
+        dfaUpdateDup(&wxcfg);
+    } else {
+        dfaInsertDup(&wxcfg);
+    }
+    dfaRstBlk();
+    wxapply();
+    /* a changed BBS place or unit choice must not leave old fallbacks behind */
+    for (i = 0; i < WXCACHESZ; i++) {
+        if (wxcache[i].fallback) wxcache[i].stamp = 0;
+    }
+    wxfmt(note, sizeof(note), "%.29s: %.80s", wxcfg.editor, what);
+    shocst("ELWWX SETTINGS", "%s", note);
+}
+
+/* wxsysop - may this user change the settings */
+static GBOOL
+wxsysop(VOID)
+{
+    CHAR sysop[] = "SYSOP";
+    CHAR master[] = "MASTER";
+
+    return haskey(sysop) == 1 || haskey(master) == 1;
+}
+
+/* wxprompt - the module menu prompt, with the SysOp's extra choice */
+static VOID
+wxprompt(VOID)
+{
+    setmbk(wxmsg);
+    prfmsg(wxsysop() ? WXMPROMS : WXMPROM);
+    rstmbk();
+}
+
+/* wxsetmenu - the settings screen */
+static VOID
+wxsetmenu(VOID)
+{
+    CHAR mins[8];
+
+    wxfmt(mins, sizeof(mins), "%d", wxcachemin);
+    setmbk(wxmsg);
+    prfmsg(WXSETS,
+           wxbbsplace, wxcfg.bbsloc[0] != '\0' ? "(set online)" : "(from ELWWX.MSG)",
+           mins, wxcfg.cachemin != 0 ? "(set online)" : "(from ELWWX.MSG)",
+           wxunitopt, wxcfg.units[0] != '\0' ? "(set online)" : "(from ELWWX.MSG)");
+    rstmbk();
+    usrptr->substt = WXM_SET;
+}
+
+/* wxsetask - ask for the new value of setting n */
+static VOID
+wxsetask(INT n)
+{
+    CHAR mins[8];
+
+    wxu[usrnum].setno = n;
+    wxfmt(mins, sizeof(mins), "%d", wxcachemin);
+    setmbk(wxmsg);
+    if (n == 1) {
+        prfmsg(WXSETVAL, "BBS location", wxbbsplace, "city, city/state, country or postal code");
+    } else if (n == 2) {
+        prfmsg(WXSETVAL, "Cache minutes", mins, "1 to 120");
+    } else {
+        prfmsg(WXSETVAL, "Units", wxunitopt, "AUTO, METRIC or IMPERIAL");
+    }
+    rstmbk();
+    usrptr->substt = WXM_SETV;
+}
+
+/* wxsetval - take the new value: ENTER keeps, "-" goes back to the MSG file */
+static VOID
+wxsetval(VOID)
+{
+    CHAR text[WXQLEN];
+    CHAR what[96];
+    const CHAR *bad = NULL;
+    INT n = wxu[usrnum].setno;
+    INT m;
+    GBOOL reset;
+
+    rstrin();
+    stlcpy(text, skpwht(input), sizeof(text));
+    unpad(text);
+    reset = (strcmp(text, "-") == 0);
+    if (text[0] == '\0') {
+        wxsetmenu();
+        return;
+    }
+    if (n == 1) {
+        wxu[usrnum].moved = TRUE;
+        stlcpy(wxcfg.bbsloc, reset ? "" : text, sizeof(wxcfg.bbsloc));
+        wxfmt(what, sizeof(what), "BBS location = %.60s", reset ? "(ELWWX.MSG)" : text);
+    } else if (n == 2) {
+        m = atoi(text);
+        if (!reset && (m < 1 || m > 120 || strspn(text, "0123456789") != strlen(text))) {
+            bad = "a number from 1 to 120";
+        } else {
+            wxcfg.cachemin = (SHORT)(reset ? 0 : m);
+        }
+        wxfmt(what, sizeof(what), "cache minutes = %.20s", reset ? "(ELWWX.MSG)" : text);
+    } else {
+        if (reset) {
+            wxcfg.units[0] = '\0';
+        } else if (sameas(text, "AUTO") || sameas(text, "METRIC") || sameas(text, "IMPERIAL")) {
+            stlcpy(wxcfg.units, text, sizeof(wxcfg.units));
+            for (m = 0; wxcfg.units[m] != '\0'; m++) {
+                wxcfg.units[m] = (CHAR)toupper((UCHAR)wxcfg.units[m]);
+            }
+        } else {
+            bad = "AUTO, METRIC or IMPERIAL";
+        }
+        wxfmt(what, sizeof(what), "units = %.20s", reset ? "(ELWWX.MSG)" : text);
+    }
+    setmbk(wxmsg);
+    if (bad != NULL) {
+        prfmsg(WXSETBAD, bad);
+        rstmbk();
+    } else {
+        rstmbk();
+        wxcfgsave(what);
+        setmbk(wxmsg);
+        prfmsg(WXSETOK);
+        rstmbk();
+    }
+    wxsetmenu();
 }
 
 /* wxask - ask which place */
@@ -1652,7 +1873,7 @@ wxmain(VOID)
         } else if (margc == 0 || margv[0][0] == '\0') {
             u->ncand = 0;
             prfmsg(WXPKCAN);
-            prfmsg(WXMPROM);
+            prfmsg(wxsysop() ? WXMPROMS : WXMPROM);
             rstmbk();
             usrptr->substt = WXM_MENU;
         } else {
@@ -1671,6 +1892,39 @@ wxmain(VOID)
         break;
     case WXM_ASKL:
         wxlookup(WXW_NOW);
+        break;
+    case WXM_SET:
+        c = (CHAR)(margc > 0 ? tolower((UCHAR)margv[0][0]) : '\0');
+        if (wxsysop() && c == 'x' && u->moved) {
+            u->moved = FALSE;               /* look their place up afresh */
+            usrptr->substt = 0;
+            return wxmain();
+        }
+        if (!wxsysop() || c == 'x') {
+            wxshownow(usrnum);
+            usrptr->substt = WXM_MENU;
+            return 1;
+        }
+        if (c >= '1' && c <= '3' && margv[0][1] == '\0') {
+            wxsetask(c - '0');
+        } else if (c == 'r') {
+            wxcfg.bbsloc[0] = '\0';
+            wxcfg.units[0] = '\0';
+            wxcfg.cachemin = 0;
+            u->moved = TRUE;
+            wxcfgsave("all settings back to ELWWX.MSG");
+            wxsetmenu();
+        } else {
+            wxsetmenu();
+        }
+        break;
+    case WXM_SETV:
+        if (!wxsysop()) {                   /* key taken away while typing */
+            wxshownow(usrnum);
+            usrptr->substt = WXM_MENU;
+            return 1;
+        }
+        wxsetval();
         break;
     case WXM_MENU:
     default:
@@ -1693,6 +1947,15 @@ wxmain(VOID)
             u->units = now ? WXU_IMPER : WXU_METRIC;
             wxshownow(usrnum);
             return 1;
+        } else if (c == 's' && wxsysop()) {
+            if (wxcfgf != NULL) {
+                wxsetmenu();
+            } else {
+                setmbk(wxmsg);
+                prfmsg(WXSETNO);
+                rstmbk();
+                wxprompt();
+            }
         } else if (c == '\0') {
             wxshownow(usrnum);
             return 1;
