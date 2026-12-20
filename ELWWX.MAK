@@ -3,7 +3,10 @@
 ###############################################################################
 !include $(WGDEV)\src\gcrules.mak
 
-     PARSEOPTS = $(PARSEOPTS) -I. -DIS30 -DIPSWITCH
+     PARSEOPTS = $(PARSEOPTS) -I. -DIS30
+!if $(OS) == WNT
+     PARSEOPTS = $(PARSEOPTS) -DIPSWITCH
+!endif
 
 DEFILE =
 
@@ -19,7 +22,9 @@ DEFILE =
 !endif
 
 !if $(OS) == WG2
-DLLLIB = $(DLLLIB) wgserver.lib galgsbl.lib galtcpip.lib galdns.lib galhttp.lib $(BORLAND)\lib\mathh.lib ${DOSEXT}\bc4\lib\phapi.lib
+# the DNS and HTTP import libraries are made from the .DEF files in WGDEV\LIB
+.path.def = $(TEMPDIR);$(WGLIBDIR);$(WGDEV)\LIB
+DLLLIB = $(DLLLIB) wgserver.lib galgsbl.lib galdns.lib galhttp.lib $(BORLAND)\lib\cl.lib $(BORLAND)\lib\mathh.lib ${DOSEXT}\bc4\lib\phapi.lib
 MATHDLL = $(DOSEXT)\bc4\lib\fpdmy
 DEFILE = $(WGLIBDIR)\mathdef.def
 !endif
@@ -47,7 +52,7 @@ elwwx.dll:         \
      $(DEFILE)      \
      $(VIRFILES)
      $(LINK) $(LIBCMD) @&&|
-$(PRODLL) $(OBJFILES)
+$(PRODLL) ${MATHDLL} $(OBJFILES)
 $(RUNDIR)\$&
 $(RUNDIR)\$&
 $(DLLLIB) $(LINKDLL)

@@ -301,6 +301,42 @@ typedef struct
 /* get a pointer to the buffer at the position */
 #define buffer_at_offset(buffer) ((buffer)->content + (buffer)->offset)
 
+#if defined(__BORLANDC__) && !defined(__FLAT__)
+/* Borland's strtod() crashes inside a 16-bit Phar Lap DLL (Worldgroup 2) */
+static double cj_strtod(const char *text, char **end)
+{
+    const char *p = text;
+    double value = 0.0, scale = 1.0;
+    int negative = 0, digits = 0, exponent = 0, expneg = 0;
+
+    if (*p == '+' || *p == '-') negative = (*p++ == '-');
+    for (; *p >= '0' && *p <= '9'; p++, digits++) value = value * 10.0 + (*p - '0');
+    if (*p == '.')
+    {
+        for (p++; *p >= '0' && *p <= '9'; p++, digits++)
+        {
+            value = value * 10.0 + (*p - '0');
+            scale *= 10.0;
+        }
+    }
+    if (digits == 0) { *end = (char *)text; return 0.0; }
+    if (*p == 'e' || *p == 'E')
+    {
+        const char *mark = p++;
+
+        if (*p == '+' || *p == '-') expneg = (*p++ == '-');
+        if (*p < '0' || *p > '9') p = mark;
+        else for (; *p >= '0' && *p <= '9'; p++) if (exponent < 300) exponent = exponent * 10 + (*p - '0');
+    }
+    value /= scale;
+    while (exponent-- > 0) value = expneg ? value / 10.0 : value * 10.0;
+    *end = (char *)p;
+    return negative ? -value : value;
+}
+#else
+#define cj_strtod strtod
+#endif
+
 /* Parse the input text to generate a number, and populate the result into item. */
 static cJSON_bool parse_number(cJSON * const item, parse_buffer * const input_buffer)
 {
@@ -350,7 +386,7 @@ static cJSON_bool parse_number(cJSON * const item, parse_buffer * const input_bu
 loop_end:
     number_c_string[i] = '\0';
 
-    number = strtod((const char*)number_c_string, (char**)&after_end);
+    number = cj_strtod((const char*)number_c_string, (char**)&after_end);
     if (number_c_string == after_end)
     {
         return false; /* parse_error */
@@ -700,7 +736,7 @@ static unsigned char utf16_literal_to_utf8(const unsigned char * const input_poi
 
 
         /* calculate the unicode codepoint from the surrogate pair */
-        codepoint = 0x10000 + (((first_code & 0x3FF) << 10) | (second_code & 0x3FF));
+        codepoint = 0x10000UL + ((((unsigned long)first_code & 0x3FF) << 10) | (second_code & 0x3FF));
     }
     else
     {
@@ -722,13 +758,13 @@ static unsigned char utf16_literal_to_utf8(const unsigned char * const input_poi
         utf8_length = 2;
         first_byte_mark = 0xC0; /* 11000000 */
     }
-    else if (codepoint < 0x10000)
+    else if (codepoint < 0x10000UL)
     {
         /* three bytes, encoding 1110xxxx 10xxxxxx 10xxxxxx */
         utf8_length = 3;
         first_byte_mark = 0xE0; /* 11100000 */
     }
-    else if (codepoint <= 0x10FFFF)
+    else if (codepoint <= 0x10FFFFUL)
     {
         /* four bytes, encoding 1110xxxx 10xxxxxx 10xxxxxx 10xxxxxx */
         utf8_length = 4;

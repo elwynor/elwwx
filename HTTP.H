@@ -172,8 +172,15 @@ overflow error.
 
 */
 
+#ifdef GCDOS                       /* 16 bit: no structure may pass 64K    */
+#define HTTPOSIZ 16384             /* max size of send-to-server buffer    */
+#define HTTPISIZ 8192              /* max size of recv chunks fm server    */
+#define HTTPRMAX 32000             /* max size of a whole apihttp() reply  */
+#else
 #define HTTPOSIZ 65535             /* max size of send-to-server buffer    */
 #define HTTPISIZ 65535             /* max size of recv chunks fm server    */
+#define HTTPRMAX HTTPISIZ          /* max size of a whole apihttp() reply  */
+#endif
                                    
 struct httpinf {                   /* HTTP client channel info (in VDA)    */
      CHAR sndbuf[HTTPOSIZ];        /* send-to-server output buffer         */

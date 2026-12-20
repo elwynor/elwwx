@@ -60,6 +60,10 @@
 #include <ctype.h>
 #include <stdarg.h>
 
+#ifdef GCDOS                        /* free() must release the engine's heap */
+#define free(p) galfree(p)          /* (where alczer() got it from)          */
+#endif
+
 /* The Microsoft CRT flags sprintf/sscanf as unsafe; Borland has no _s       */
 /* versions.  Each compiler gets its own, through these two names.           */
 #ifdef __BORLANDC__
@@ -206,7 +210,9 @@ static struct wxset wxcfg;          /* copy of the settings record          */
 static DFAFILE *wxcfgf;             /* ELWWXCF.DAT, NULL if there is none   */
 static INT wxstt;                   /* our module state                     */
 static struct wxdata wxcache[WXCACHESZ];
-static struct wxusr wxu[MAXNTERM];
+static VOID *wxublk;                /* one struct wxusr per channel: over   */
+                                    /* 64K in all, so an alcblok() region   */
+#define WXU(chan) ((struct wxusr *)ptrblok(wxublk, (USHORT)(chan)))
 
 /* function declarations */
 GBOOL wxlogon(VOID);
@@ -217,6 +223,11 @@ static GBOOL wxmain(VOID);
 INT wxglobal(VOID);
 VOID wxpump(VOID);
 VOID wxhttp(struct URL *url);
+
+#ifdef GCDOS                       /* cJSON must not use the runtime heap: */
+static VOID *wxjalloc(size_t n);   /* malloc() fails inside a DOS DLL       */
+static VOID wxjfree(VOID *p);
+#endif
 VOID wxend(VOID);
 static GBOOL wxsysop(VOID);
 static VOID wxapply(VOID);
@@ -369,8 +380,8 @@ wxmetric(INT chan, const CHAR *cc)
 {
     CHAR opt[16];
 
-    if (wxu[chan].units == WXU_METRIC) return TRUE;
-    if (wxu[chan].units == WXU_IMPER) return FALSE;
+    if (WXU(chan)->units == WXU_METRIC) return TRUE;
+    if (WXU(chan)->units == WXU_IMPER) return FALSE;
     stlcpy(opt, wxunitopt, sizeof(opt));
     if (sameas(opt, "METRIC")) return TRUE;
     if (sameas(opt, "IMPERIAL")) return FALSE;
@@ -685,6 +696,29 @@ wxpick(cJSON *results, const CHAR *hint)
 /* the network                                                              */
 /* ------------------------------------------------------------------------ */
 
+#ifdef GCDOS
+/* Borland's strtoul() crashes in a Phar Lap DLL: read the hex here */
+static unsigned long
+hexsize(const char *p, char **stop)
+{
+    unsigned long n = 0;
+    int d;
+
+    while (*p == ' ' || *p == '\t') p++;
+    for (;; p++) {
+        if (*p >= '0' && *p <= '9') d = *p - '0';
+        else if (*p >= 'a' && *p <= 'f') d = *p - 'a' + 10;
+        else if (*p >= 'A' && *p <= 'F') d = *p - 'A' + 10;
+        else break;
+        n = (n > 0x0FFFFFFFUL) ? 0xFFFFFFFFUL : (n << 4) + d;
+    }
+    *stop = (char *)p;
+    return n;
+}
+#else
+#define hexsize(p, stop) strtoul(p, stop, 16)
+#endif
+
 /* wxdechunk - undo "Transfer-Encoding: chunked" in place */
 static VOID
 wxdechunk(struct URL *url)
@@ -699,15 +733,15 @@ wxdechunk(struct URL *url)
     o = out;
     for (;;) {
         CHAR *end;
-        unsigned long n = strtoul(src, &end, 16);
+        unsigned long n = hexsize(src, &end);
 
         if (end == src || n == 0) break;
         while (*end != '\0' && *end != '\n') end++;
         if (*end == '\n') end++;
-        if (strlen(end) < n) n = (unsigned long)strlen(end);
-        memcpy(o, end, n);
-        o += n;
-        src = end + n;
+        if ((unsigned long)strlen(end) < n) n = (unsigned long)strlen(end);
+        memcpy(o, end, (size_t)n);
+        o += (size_t)n;
+        src = end + (size_t)n;
         while (*src == '\r' || *src == '\n') src++;
     }
     *o = '\0';
@@ -721,14 +755,14 @@ wxget(INT chan, const CHAR *address, INT stage)
 {
     struct URL *url;
 
-    if (wxu[chan].url != NULL) return FALSE;
+    if (WXU(chan)->url != NULL) return FALSE;
     url = (struct URL *)alczer(sizeof(struct URL));
     if (url == NULL) return FALSE;
     stlcpy(url->url, address, sizeof(url->url));
     url->callbk = wxhttp;
     url->usrnum = (SHORT)chan;
-    wxu[chan].url = url;
-    wxu[chan].stage = stage;
+    WXU(chan)->url = url;
+    WXU(chan)->stage = stage;
     apihttp(url);               /* may call wxhttp() before it returns */
     return TRUE;
 }
@@ -743,8 +777,8 @@ wxgeocode(INT chan, const CHAR *text)
     wxenc(enc, sizeof(enc), nm);
     wxfmt(address, sizeof(address),
             "http://geocoding-api.open-meteo.com/v1/search?name=%s&count=10&language=en&format=json", enc);
-    stlcpy(wxu[chan].query, text, WXQLEN);
-    if (!wxget(chan, address, WXS_GEO)) wxu[chan].stage = WXS_FAIL;
+    stlcpy(WXU(chan)->query, text, WXQLEN);
+    if (!wxget(chan, address, WXS_GEO)) WXU(chan)->stage = WXS_FAIL;
 }
 
 /* wxforecast - ask what the weather is at the geocoded place */
@@ -760,8 +794,8 @@ wxforecast(INT chan)
         "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
         "wind_speed_10m_max,wind_direction_10m_dominant,sunrise,sunset"
         "&timezone=auto&forecast_days=7",
-        wxu[chan].loc.lat, wxu[chan].loc.lon);
-    if (!wxget(chan, address, WXS_WX)) wxu[chan].stage = WXS_FAIL;
+        WXU(chan)->loc.lat, WXU(chan)->loc.lon);
+    if (!wxget(chan, address, WXS_WX)) WXU(chan)->stage = WXS_FAIL;
 }
 
 /* wxnum - a number from an array slot or an object field, else def */
@@ -869,7 +903,7 @@ wxisplace(cJSON *r)
 static INT
 wxgeodone(INT chan, cJSON *root)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     cJSON *results = cJSON_GetObjectItem(root, "results"), *r;
     CHAR nm[WXQLEN], hint[WXQLEN], want[WXQLEN];
     double pop[WXMAXC];
@@ -924,7 +958,7 @@ wxgeodone(INT chan, cJSON *root)
 static GBOOL
 wxwxdone(INT chan, cJSON *root)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     struct wxdata *d;
     cJSON *cur = cJSON_GetObjectItem(root, "current");
     cJSON *day = cJSON_GetObjectItem(root, "daily");
@@ -980,12 +1014,27 @@ wxwxdone(INT chan, cJSON *root)
     return TRUE;
 }
 
+#ifdef GCDOS
+/* wxjalloc - cJSON allocator: the engine heap, objects under 64K */
+static VOID *
+wxjalloc(size_t n)
+{
+    return(galmalloc((UINT)n));
+}
+
+static VOID
+wxjfree(VOID *p)
+{
+    galfree(p);
+}
+#endif
+
 /* wxhttp - HTTP client callback; only records what happened (see top) */
 VOID
 wxhttp(struct URL *url)
 {
     INT chan = url->usrnum;
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     INT stage = u->stage;
     cJSON *root;
     GBOOL ok = FALSE;
@@ -1033,7 +1082,7 @@ wxhttp(struct URL *url)
 static VOID
 wxstart(INT chan, const CHAR *text, INT want, GBOOL autoq)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     struct wxdata *d;
     CHAR key[WXQLEN];
 
@@ -1056,7 +1105,7 @@ wxstart(INT chan, const CHAR *text, INT want, GBOOL autoq)
 static VOID
 wxrequest(INT chan, const CHAR *text, INT want, GBOOL autoq)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
 
     if (u->stage == WXS_IDLE && u->url == NULL) {
         wxstart(chan, text, want, autoq);
@@ -1077,7 +1126,7 @@ wxrequest(INT chan, const CHAR *text, INT want, GBOOL autoq)
 static struct wxdata *
 wxcur(INT chan)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     struct wxdata *d;
     CHAR text[WXQLEN];
 
@@ -1221,7 +1270,7 @@ wxshowfcst(INT chan, struct wxdata *d)
 static VOID
 wxdeliver(INT chan)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     struct wxdata *d = wxfind(u->key);
     INT want = u->want;
 
@@ -1246,7 +1295,7 @@ wxdeliver(INT chan)
 static VOID
 wxpicklist(INT chan)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
     INT k;
 
     setmbk(wxmsg);
@@ -1267,7 +1316,7 @@ wxpicklist(INT chan)
 static VOID
 wxchoose(INT k)
 {
-    struct wxusr *u = &wxu[usrnum];
+    struct wxusr *u = WXU(usrnum);
     CHAR text[WXQLEN];
 
     u->loc = u->cand[k];
@@ -1293,7 +1342,7 @@ wxpump(VOID)
     struct wxusr *u;
 
     for (i = 0; i < nterms; i++) {
-        u = &wxu[i];
+        u = WXU(i);
         if (u->stage == WXS_IDLE && u->dwant != WXW_NONE && usroff(i)->usrcls == ACTUSR) {
             saved = usrnum;
             curusr(i);
@@ -1515,7 +1564,17 @@ init__elwwx(VOID)
     rstmbk();
     wxcfgload();
     wxapply();
-    for (i = 0; i < MAXNTERM; i++) setmem((CHAR *)&wxu[i], sizeof(wxu[i]), 0);
+#ifdef GCDOS
+    {
+        cJSON_Hooks hooks;
+
+        hooks.malloc_fn = wxjalloc;
+        hooks.free_fn = wxjfree;
+        cJSON_InitHooks(&hooks);
+    }
+#endif
+    wxublk = alcblok((USHORT)nterms, (USHORT)sizeof(struct wxusr));
+    for (i = 0; i < nterms; i++) setmem((CHAR *)WXU(i), sizeof(struct wxusr), 0);
 
     register_textvar("WX_CITY", tvcity);
     register_textvar("WX_COND", tvcond);
@@ -1548,7 +1607,7 @@ init__elwwx(VOID)
 static VOID
 wxreset(INT chan)
 {
-    struct wxusr *u = &wxu[chan];
+    struct wxusr *u = WXU(chan);
 
     if (u->url == NULL) {
         u->stage = WXS_IDLE;
@@ -1575,7 +1634,7 @@ wxlogon(VOID)
 
     wxreset(usrnum);
     wxuserloc(usrnum, text, sizeof(text));
-    wxkey(wxu[usrnum].key, sizeof(wxu[usrnum].key), text);
+    wxkey(WXU(usrnum)->key, sizeof(WXU(usrnum)->key), text);
     wxstart(usrnum, text, WXW_NONE, TRUE);
     return FALSE;
 }
@@ -1633,9 +1692,11 @@ wxcfgload(VOID)
 {
     setmem((CHAR *)&wxcfg, sizeof(wxcfg), 0);
     wxcfgf = NULL;
+#ifndef GCDOS                       /* WG2 has no dfaVirgin(): ship the .DAT */
     if (!wxexists("ELWWXCF.DAT") && wxexists("ELWWXCF.VIR")) {
         dfaVirgin("ELWWXCF", NULL);
     }
+#endif
     if (!wxexists("ELWWXCF.DAT")) {
         shocst("ELWWX", "%s", "ELWWXCF.DAT missing: settings come from ELWWX.MSG");
         return;
@@ -1718,7 +1779,7 @@ wxsetask(INT n)
 {
     CHAR mins[8];
 
-    wxu[usrnum].setno = n;
+    WXU(usrnum)->setno = n;
     wxfmt(mins, sizeof(mins), "%d", wxcachemin);
     setmbk(wxmsg);
     if (n == 1) {
@@ -1739,7 +1800,7 @@ wxsetval(VOID)
     CHAR text[WXQLEN];
     CHAR what[96];
     const CHAR *bad = NULL;
-    INT n = wxu[usrnum].setno;
+    INT n = WXU(usrnum)->setno;
     INT m;
     GBOOL reset;
 
@@ -1752,7 +1813,7 @@ wxsetval(VOID)
         return;
     }
     if (n == 1) {
-        wxu[usrnum].moved = TRUE;
+        WXU(usrnum)->moved = TRUE;
         stlcpy(wxcfg.bbsloc, reset ? "" : text, sizeof(wxcfg.bbsloc));
         wxfmt(what, sizeof(what), "BBS location = %.60s", reset ? "(ELWWX.MSG)" : text);
     } else if (n == 2) {
@@ -1794,7 +1855,7 @@ wxsetval(VOID)
 static VOID
 wxask(INT sub)
 {
-    struct wxdata *d = wxfind(wxu[usrnum].key);
+    struct wxdata *d = wxfind(WXU(usrnum)->key);
 
     setmbk(wxmsg);
     prfmsg(WXASKLOC, d != NULL ? d->loc.name : "here");
@@ -1806,7 +1867,7 @@ wxask(INT sub)
 static VOID
 wxlookup(INT want)
 {
-    struct wxusr *u = &wxu[usrnum];
+    struct wxusr *u = WXU(usrnum);
     CHAR text[WXQLEN];
     GBOOL autoq = FALSE;
 
@@ -1845,7 +1906,7 @@ wxlookup(INT want)
 static GBOOL
 wxmain(VOID)
 {
-    struct wxusr *u = &wxu[usrnum];
+    struct wxusr *u = WXU(usrnum);
     CHAR c;
 
     switch (usrptr->substt) {
@@ -1974,7 +2035,7 @@ wxmain(VOID)
 INT
 wxglobal(VOID)
 {
-    struct wxusr *u = &wxu[usrnum];
+    struct wxusr *u = WXU(usrnum);
     INT want;
     CHAR text[WXQLEN];
 
