@@ -70,7 +70,8 @@ TEXT VARIABLES
 
 INSTALLATION AND CONFIGURATION
 
- ELWWX needs TCP/IP and the HTTP Client (GALHTTP), so it is for The Major BBS V10 and Worldgroup 3.2 only. Unzip the archive to your BBS
+ ELWWX needs TCP/IP and the HTTP Client (GALHTTP). It runs on The Major BBS
+ V10, Worldgroup 3.2 and Worldgroup 2 (DOS). Unzip the archive to your BBS
  server directory, add the module to your menu, edit ELWWX.MSG to taste
  (set WXBBSLOC to your own city!), and start the BBS.
 
@@ -110,11 +111,19 @@ COMPILATION
  kit, a simple "make -f ELWWX" should do it! For Major BBS v10, import this
  project folder in the isv/ subtree of Visual Studio 2026, right click the
  project name and choose build! When ready to build for "release", ensure you
- are building for release. It needs TCP/IP and the HTTP client, so there is no
- Worldgroup 2 (DOS) version.
+ are building for release. For Worldgroup 2 (DOS, 16 bit) it is built with the
+ Galacticomm Borland C/C++ 4.52 kit and the same ELWWX.MAK.
+
+ It needs TCP/IP and the HTTP client. Worldgroup 2 and 3.2 need GALDNS and
+ GALHTTP installed (a Worldgroup 2 build of GALHTTP is available), and
+ Worldgroup 2 also needs the DNS server address (IPNSVR) set in GALDNS.MSG.
+
+ On Worldgroup 2 the weather is fetched over plain http. The https mode of
+ GALHTTP (GALSSL) is not available there, but the weather service works fine
+ without it.
 
 PACKING UP
 
  The DIST folder includes all of the items that should be packaged up in a
- ELWWX.ZIP. When unzipped in a Worldgroup 3.2 or Major BBS V10 installation
- folder, it "installs" the module.
+ ELWWX.ZIP. When unzipped in a Worldgroup 2, Worldgroup 3.2 or Major BBS V10
+ installation folder, it "installs" the module.
