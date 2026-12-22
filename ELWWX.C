@@ -1,6 +1,6 @@
 /*****************************************************************************
  *                                                                           *
- *    ELWWX  Weather                                                v1.00    *
+ *    ELWWX  Weather                                                v1.01    *
  *                                                                           *
  *    Current conditions and a 7 day forecast from open-meteo.com, for the   *
  *    user's own location (account location field, which ELWIPLOC can fill   *
@@ -1278,6 +1278,7 @@ wxdeliver(INT chan)
     u->want = WXW_NONE;
     if (want == WXW_NONE || d == NULL) return;
     if (want == WXW_FCST) {
+        if (u->global) prf("\n");                 /* the prompt was redrawn after the lookup note: start the grid on a fresh line */
         wxshowfcst(chan, d);
         if (u->global) {
             u->gpause = TRUE;
