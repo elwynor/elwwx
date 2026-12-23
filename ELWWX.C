@@ -1,6 +1,6 @@
 /*****************************************************************************
  *                                                                           *
- *    ELWWX  Weather                                                v1.01    *
+ *    ELWWX  Weather                                                v1.02    *
  *                                                                           *
  *    Current conditions and a 7 day forecast from open-meteo.com, for the   *
  *    user's own location (account location field, which ELWIPLOC can fill   *
@@ -402,6 +402,7 @@ wxdow(INT y, INT m, INT d)
 {
     static const INT t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
 
+    if (m < 1 || m > 12) m = 1;             /* a bad date must not index outside t[] */
     if (m < 3) y--;
     return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
 }
@@ -1433,7 +1434,7 @@ wxpump(VOID)
 static VOID
 wxtvfill(INT id, CHAR *out, INT size)
 {
-    struct wxdata *d = wxcur(usrnum);
+    struct wxdata *d;
     GBOOL metric;
     CHAR tmp[64];
 
@@ -1442,6 +1443,8 @@ wxtvfill(INT id, CHAR *out, INT size)
         stlcpy(out, WXVERSION, size);
         return;
     }
+    if (usrnum < 0 || usrnum >= nterms) return;    /* no user online: nothing to fill */
+    d = wxcur(usrnum);
     if (d == NULL) {
         if (id >= TV_ICON1) {                       /* blank tile rows       */
             wxtilerow(-1, TRUE, id - TV_ICON1, out, size);
